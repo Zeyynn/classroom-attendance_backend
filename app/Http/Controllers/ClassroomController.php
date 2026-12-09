@@ -2,82 +2,59 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ClassroomRequest;
+use App\Http\Resources\ClassroomResource;
+use App\Models\Classroom;
 use Illuminate\Http\Request;
-use app\Http\Requests\ClassroomRequest;
-use App\Models\ClassModel;
 
 class ClassroomController extends Controller
 {
-    public function listingClassroom()
+    public function index()
     {
-        $classrooms = ClassModel::all();
-        return response()->json([
-            'message' => 'Classrooms retrieved successfully',
-            'classrooms' => $classrooms
-        ]);
+        return ClassroomResource::collection(
+            Classroom::with(['subject', 'lecturer'])->latest('id')->paginate(15)
+        );
     }
 
-    public function detailClassroom($class_id)
+    public function store(ClassroomRequest $request)
     {
-        $classroom = ClassModel::find($class_id);
-        if (!$classroom) {
-            return response()->json([
-                'message' => 'Classroom not found'
-            ], 404);
-        }
-        return response()->json([
-            'message' => 'Classroom retrieved successfully',
-            'classroom' => $classroom
-        ]);
+        $classroom = Classroom::create($request->validated());
+        return (new ClassroomResource($classroom->load(['subject', 'lecturer'])))
+            ->response()->setStatusCode(201);
     }
 
-    public function createClassroom(Request $request)
+    public function show(Classroom $classroom)
     {
-        $classroom =ClassModel::create([
-            'subject_id' => $request->subject_id,
-            'lecturer_id' => $request->lecturer_id,
-            'class_name' => $request->class_name,
-            'date' => $request->date,
-            'location' => $request->location,
-        ]);
-        return response()->json([
-            'message' => 'Classroom created successfully',
-            'classroom' => $classroom
-        ]);
+        return new ClassroomResource($classroom->load(['subject', 'lecturer', 'students']));
     }
 
-    public function updateClassroom(Request $request, $class_id)
+    public function update(ClassroomRequest $request, Classroom $classroom)
     {
-        $classroom = ClassModel::find($class_id);
-        if (!$classroom) {
-            return response()->json([
-                'message' => 'Classroom not found'
-            ], 404);
-        }
-        $classroom->update([
-            'subject_id' => $request->subject_id ?? $classroom->subject_id,
-            'lecturer_id' => $request->lecturer_id ?? $classroom->lecturer_id,
-            'class_name' => $request->class_name ?? $classroom->class_name,
-            'date' => $request->date ?? $classroom->date,
-            'location' => $request->location ?? $classroom->location,
-        ]);
-        return response()->json([
-            'message' => 'Classroom updated successfully',
-            'classroom' => $classroom
-        ]);
+        $classroom->update($request->validated());
+        return new ClassroomResource($classroom->load(['subject', 'lecturer']));
     }
 
-    public function deleteClassroom(Request $request, $class_id)
+    public function destroy(Classroom $classroom)
     {
-        $classroom = ClassModel::find($class_id);
-        if (!$classroom) {
-            return response()->json([
-                'message' => 'Classroom not found'
-            ], 404);
-        }
         $classroom->delete();
-        return response()->json([
-            'message' => 'Classroom deleted successfully'
+        return response()->noContent();
+    }
+
+    /** Replace-free enrollment: attach given students, keep existing. */
+    public function enroll(Request $request, Classroom $classroom)
+    {
+        $data = $request->validate([
+            'student_ids' => 'required|array|min:1',
+            'student_ids.*' => 'integer|exists:students,id',
         ]);
+        $classroom->students()->syncWithoutDetaching($data['student_ids']);
+
+        return new ClassroomResource($classroom->load('students'));
+    }
+
+    public function unenroll(Classroom $classroom, int $student)
+    {
+        $classroom->students()->detach($student);
+        return response()->noContent();
     }
 }

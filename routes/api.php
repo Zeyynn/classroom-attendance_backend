@@ -1,15 +1,14 @@
 <?php
 
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-// use Illuminate\Support\Facades\Route; --- IGNORE ---
-use App\Http\Controllers\ClassesController;
-use App\Http\Controllers\StudentController;
-use App\Http\Controllers\ClassroomController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\SubjectController;
+use App\Http\Controllers\CheckInController;
+use App\Http\Controllers\ClassroomController;
 use App\Http\Controllers\LecturerController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\StudentController;
+use App\Http\Controllers\SubjectController;
 
 
 
@@ -59,50 +58,39 @@ ________  ________  ___          ________  ________  ___  ___  _________  ______
 
 
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
-
-// Authentication routes
+// Public
 Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 
-// Student routes
-Route::get('/student', [StudentController::class, 'listingStudent']);
-Route::post('/student', [StudentController::class, 'createStudent']);
-Route::get('/student/{student_id}', [StudentController::class, 'detailStudent']);
-Route::put('/student/{student_id}', [StudentController::class, 'updateStudent']);
-Route::patch('/student/{student_id}', [StudentController::class, 'updateStudent']);
-Route::delete('/student/{student_id}', [StudentController::class, 'deleteStudent']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/me', [AuthController::class, 'me']);
 
-// Classroom routes
-Route::get('/classroom', [ClassroomController::class, 'listingClassroom']);
-Route::post('/classroom', [ClassroomController::class, 'createClassroom']);
-Route::get('/classroom/{class_id}', [ClassroomController::class, 'detailClassroom']);
-Route::put('/classroom/{class_id}', [ClassroomController::class, 'updateClassroom']);
-Route::patch('/classroom/{class_id}', [ClassroomController::class, 'updateClassroom']);
-Route::delete('/classroom/{class_id}', [ClassroomController::class, 'deleteClassroom']);
+    // Any authenticated user (students see only their own attendance)
+    Route::apiResource('subjects', SubjectController::class)->only(['index', 'show']);
+    Route::apiResource('classrooms', ClassroomController::class)->only(['index', 'show']);
+    Route::apiResource('attendances', AttendanceController::class)->only(['index', 'show']);
+    Route::get('/students/{student}/report', [ReportController::class, 'student']); // own or staff
+    Route::post('/checkin', [CheckInController::class, 'submit']);
 
-// Attendance routes
-Route::get('/attendance', [AttendanceController::class, 'listingAttendance']);
-Route::post('/attendance', [AttendanceController::class, 'createAttendance']);
-Route::get('/attendance/{id}', [AttendanceController::class, 'showAttendance']);
-Route::put('/attendance/{id}', [AttendanceController::class, 'updateAttendance']);
-Route::patch('/attendance/{id}', [AttendanceController::class, 'updateAttendance']);
-Route::delete('/attendance/{id}', [AttendanceController::class, 'deleteAttendance']);
+    // Staff: admin + lecturer
+    Route::middleware('role:admin|lecturer')->group(function () {
+        Route::apiResource('students', StudentController::class)->only(['index', 'show']);
+        Route::apiResource('lecturers', LecturerController::class)->only(['index', 'show']);
+        Route::apiResource('classrooms', ClassroomController::class)->only(['store', 'update', 'destroy']);
+        Route::post('/classrooms/{classroom}/students', [ClassroomController::class, 'enroll']);
+        Route::delete('/classrooms/{classroom}/students/{student}', [ClassroomController::class, 'unenroll']);
+        Route::apiResource('attendances', AttendanceController::class)->only(['store', 'update', 'destroy']);
+        Route::post('/classrooms/{classroom}/attendances/bulk', [AttendanceController::class, 'bulk']);
+        Route::post('/classrooms/{classroom}/checkin-code', [CheckInController::class, 'open']);
+        Route::get('/classrooms/{classroom}/report', [ReportController::class, 'classroom']);
+    });
 
-// Subject routes
-Route::get('/subject', [SubjectController::class, 'listingSubject']);
-Route::post('/subject', [SubjectController::class, 'createSubject']);
-Route::get('/subject/{subject_id}', [SubjectController::class, 'detailSubject']);  
-Route::put('/subject/{subject_id}', [SubjectController::class, 'updateSubject']);
-Route::patch('/subject/{subject_id}', [SubjectController::class, 'updateSubject']);
-Route::delete('/subject/{subject_id}', [SubjectController::class, 'deleteSubject']);
-
-// Lecturer routes
-Route::get('/lecturer', [LecturerController::class, 'listingLecturer']);
-Route::post('/lecturer', [LecturerController::class, 'createLecturer']);
-Route::get('/lecturer/{lecturer_id}', [LecturerController::class, 'detailLecturer']);
-Route::put('/lecturer/{lecturer_id}', [LecturerController::class, 'updateLecturer']);
-Route::patch('/lecturer/{lecturer_id}', [LecturerController::class, 'updateLecturer']);
-Route::delete('/lecturer/{lecturer_id}', [LecturerController::class, 'deleteLecturer']);
+    // Admin only
+    Route::middleware('role:admin')->group(function () {
+        Route::apiResource('students', StudentController::class)->only(['store', 'update', 'destroy']);
+        Route::apiResource('lecturers', LecturerController::class)->only(['store', 'update', 'destroy']);
+        Route::apiResource('subjects', SubjectController::class)->only(['store', 'update', 'destroy']);
+        Route::put('/users/{user}/roles', [AuthController::class, 'setRoles']);
+    });
+});

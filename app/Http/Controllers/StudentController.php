@@ -2,78 +2,37 @@
 
 namespace App\Http\Controllers;
 
-use app\Http\Requests\StudentRequest;
-use App\Models\StudentModel;
-use Illuminate\Http\Request;
+use App\Http\Requests\StudentRequest;
+use App\Http\Resources\StudentResource;
+use App\Models\Student;
 
 class StudentController extends Controller
 {
-    public function listingStudent(Request $request)
+    public function index()
     {
-        $students = StudentModel::all();
-        return response()->json([
-            'students' => $students,
-            'message' => 'Students retrieved successfully'
-        ]);
+        return StudentResource::collection(Student::latest('id')->paginate(15));
     }
 
-    public function detailStudent($student_id)
+    public function store(StudentRequest $request)
     {
-        $student = StudentModel::find($student_id);
-        if (!$student) {
-            return response()->json([
-                'message' => 'Student not found'
-            ], 404);
-        }
-        return response()->json([
-            'student' => $student,
-            'message' => 'Student retrieved successfully'
-        ]);
+        return (new StudentResource(Student::create($request->validated())))
+            ->response()->setStatusCode(201);
     }
 
-    public function createStudent(Request $request)
+    public function show(Student $student)
     {
-        $student = StudentModel::create([
-            'student_name' => $request->name,
-            'student_email' => $request->email,
-            'matric_no' => $request->matric_no,
-        ]);
-        return response()->json([
-            'message' => 'Student created successfully',
-            'student' => $student
-        ], 201);
+        return new StudentResource($student);
     }
 
-    public function updateStudent(Request $request, $student_id)
+    public function update(StudentRequest $request, Student $student)
     {
-        $student = StudentModel::find($student_id);
-        if (!$student) {
-            return response()->json([
-                'message' => 'Student not found'
-            ], 404);
-        }
-        $student->update([
-            'student_name' => $request->name ?? $student->student_name,
-            'student_email' => $request->email ?? $student->student_email,
-            'matric_no' => $request->matric_no ?? $student->matric_no,
-        ]);
-        return response()->json([
-            'message' => 'Student updated successfully',
-            'student' => $student
-        ]);
+        $student->update($request->validated());
+        return new StudentResource($student);
     }
 
-    public function deleteStudent(Request $request, $student_id)
+    public function destroy(Student $student)
     {
-        $student = StudentModel::find($student_id);
-        if (!$student) {
-            return response()->json([
-                'message' => 'Student not found'
-            ], 404);
-        }
         $student->delete();
-        return response()->json([
-            'message' => 'Student deleted successfully'
-        ]);
+        return response()->noContent();
     }
 }

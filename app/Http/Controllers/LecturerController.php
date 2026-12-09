@@ -2,84 +2,42 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\LecturerModel;
-use Illuminate\Http\Request;
+use App\Http\Requests\LecturerRequest;
+use App\Http\Resources\LecturerResource;
+use App\Models\Lecturer;
+use App\Models\User;
+use App\Role;
 
 class LecturerController extends Controller
 {
-    public function listingLecturer()
+    public function index()
     {
-        $lecturers = LecturerModel::all();
-        return response()->json([
-            'message' => 'Lecturers retrieved successfully',
-            'lecturers' => $lecturers
-        ]);
-    }
-    
-    public function createLecturer(Request $request)
-    {
-        $request->validate([
-            'user_id' => 'required|unique:lecturer,user_id',
-            'lecturer_name' => 'required',
-            'department' => 'required',
-        ]);
-
-        $lecturer = LecturerModel::create([
-            'user_id' => $request->user_id,
-            'lecturer_name' => $request->lecturer_name,
-            'department' => $request->department,
-        ]);
-        return response()->json([
-            'lecturer' => $lecturer,
-            'message' => 'Lecturer created successfully'
-        ], 201);
+        return LecturerResource::collection(Lecturer::latest('id')->paginate(15));
     }
 
-    public function detailLecturer($id)
+    public function store(LecturerRequest $request)
     {
-        $lecturer = LecturerModel::find($id);
-        if (!$lecturer) {
-            return response()->json(['message' => 'Lecturer not found'], 404);
-        }
-        return response()->json([
-            'lecturer' => $lecturer,
-            'message' => 'Lecturer retrieved successfully'
-        ]);
+        $lecturer = Lecturer::create($request->validated());
+        User::find($lecturer->user_id)->assignRole(Role::Lecturer->value);
+
+        return (new LecturerResource($lecturer))->response()->setStatusCode(201);
     }
 
-    public function updateLecturer(Request $request, $id)
+    public function show(Lecturer $lecturer)
     {
-        $lecturer = LecturerModel::find($id);
-        if (!$lecturer) {
-            return response()->json(['message' => 'Lecturer not found'], 404);
-        }
-
-        $request->validate([
-            'user_id' => 'required|unique:lecturer,user_id,' . $id . ',lecturer_id',
-            'lecturer_name' => 'required',
-            'department' => 'required',
-        ]);
-
-        $lecturer->update([
-            'user_id' => $request->user_id ?? $lecturer->user_id,
-            'lecturer_name' => $request->lecturer_name ?? $lecturer->lecturer_name,
-            'department' => $request->department ?? $lecturer->department,
-        ]);
-        return response()->json([
-            'lecturer' => $lecturer,
-            'message' => 'Lecturer updated successfully'
-        ]);
+        return new LecturerResource($lecturer);
     }
 
-    public function deleteLecturer($id)
+    public function update(LecturerRequest $request, Lecturer $lecturer)
     {
-        $lecturer = LecturerModel::find($id);
-        if (!$lecturer) {
-            return response()->json(['message' => 'Lecturer not found'], 404);
-        }
+        $lecturer->update($request->validated());
+        return new LecturerResource($lecturer);
+    }
+
+    public function destroy(Lecturer $lecturer)
+    {
+        $lecturer->user?->removeRole(Role::Lecturer->value);
         $lecturer->delete();
-        return response()->json([
-            'message' => 'Lecturer deleted successfully'
-        ]);
+        return response()->noContent();
     }
 }

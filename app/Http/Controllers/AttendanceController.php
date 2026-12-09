@@ -2,81 +2,78 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AttendanceModel;
+use App\AttendanceStatus;
+use App\Http\Requests\AttendanceRequest;
+use App\Http\Resources\AttendanceResource;
+use App\Models\Attendance;
+use App\Models\Classroom;
+use App\Role;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class AttendanceController extends Controller
 {
-    public function listingAttendance()
+    public function index(Request $request)
     {
-        $attendances = AttendanceModel::all();
-        return response()->json($attendances);
-    }
+        $user = $request->user();
+        $query = Attendance::with(['student', 'classroom'])->latest('id');
 
-    public function createAttendance(Request $request)
-    {
-        $request->validate([
-            'student_id' => 'required',
-            'class_id' => 'required',
-            'status' => 'required|in:Present,Absent,Late',
-        ]);
-
-        $attendance = AttendanceModel::create([
-            'student_id' => $request->student_id,
-            'class_id' => $request->class_id,
-            'status' => $request->status,
-        ]);
-        return response()->json([
-            'message' => 'Attendance record created successfully',
-            'attendance' => $attendance
-        ], 201);
-    }
-
-    public function detailAttendance($id)
-    {
-        $attendance = AttendanceModel::find($id);
-        if (!$attendance) {
-            return response()->json(['message' => 'Attendance record not found'], 404);
-        }
-        return response()->json([
-            'message' => 'Attendance record retrieved successfully',
-            'attendance' => $attendance
-        ]);
-    }
-
-    public function updateAttendance(Request $request, $id)
-    {
-        $attendance = AttendanceModel::find($id);
-        if (!$attendance) {
-            return response()->json(['message' => 'Attendance record not found'], 404);
+        if ($user->hasRole(Role::Student->value) && ! $user->hasAnyRole([Role::Admin->value, Role::Lecturer->value])) {
+            $query->where('student_id', $user->student?->id ?? 0);
         }
 
-        $request->validate([
-            'student_id' => 'required',
-            'class_id' => 'required',
-            'status' => 'required|in:Present,Absent,Late',
-        ]);
+        $query->when($request->classroom_id, fn ($q, $v) => $q->where('classroom_id', $v))
+            ->when($request->student_id, fn ($q, $v) => $q->where('student_id', $v))
+            ->when($request->status, fn ($q, $v) => $q->where('status', $v));
 
-        $attendance->update([
-            'student_id' => $request->student_id ?? $attendance->student_id,
-            'class_id' => $request->class_id ?? $attendance->class_id,
-            'status' => $request->status ?? $attendance->status,
-        ]);
-        return response()->json([
-            'message' => 'Attendance record updated successfully',
-            'attendance' => $attendance
-        ]);
+        return AttendanceResource::collection($query->paginate(15));
     }
 
-    public function deleteAttendance($id)
+    public function store(AttendanceRequest $request)
     {
-        $attendance = AttendanceModel::find($id);
-        if (!$attendance) {
-            return response()->json(['message' => 'Attendance record not found'], 404);
+        $attendance = Attendance::create($request->validated() + ['marked_by' => $request->user()->id]);
+        return (new AttendanceResource($attendance))->response()->setStatusCode(201);
+    }
+
+    public function show(Request $request, Attendance $attendance)
+    {
+        $user = $request->user();
+        if ($user->hasRole(Role::Student->value) && ! $user->hasAnyRole([Role::Admin->value, Role::Lecturer->value])
+            && $attendance->student_id !== $user->student?->id) {
+            abort(403);
         }
+
+        return new AttendanceResource($attendance->load(['student', 'classroom']));
+    }
+
+    public function update(AttendanceRequest $request, Attendance $attendance)
+    {
+        $attendance->update($request->validated() + ['marked_by' => $request->user()->id]);
+        return new AttendanceResource($attendance);
+    }
+
+    public function destroy(Attendance $attendance)
+    {
         $attendance->delete();
-        return response()->json([
-            'message' => 'Attendance record deleted successfully'
+        return response()->noContent();
+    }
+
+    /** Mark many students for one class in one call (upsert). */
+    public function bulk(Request $request, Classroom $classroom)
+    {
+        $data = $request->validate([
+            'records' => 'required|array|min:1',
+            'records.*.student_id' => ['required', 'distinct', "exists:classroom_student,student_id,classroom_id,{$classroom->id}"],
+            'records.*.status' => ['required', Rule::enum(AttendanceStatus::class)],
         ]);
+
+        foreach ($data['records'] as $r) {
+            Attendance::updateOrCreate(
+                ['classroom_id' => $classroom->id, 'student_id' => $r['student_id']],
+                ['status' => $r['status'], 'marked_by' => $request->user()->id],
+            );
+        }
+
+        return AttendanceResource::collection($classroom->attendances()->latest('id')->get());
     }
 }

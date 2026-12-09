@@ -3,29 +3,25 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
-use App\Models\StudentModel as Student;
+use Illuminate\Validation\Rule;
 
 class StudentRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
-        return false;
+        return true; // access is enforced by route role middleware
     }
 
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
+        $req = $this->isMethod('POST') ? 'required' : 'sometimes';
+        $student = $this->route('student');
+
         return [
-            'student_name'=> 'required|string',
-            'student_email' => 'required|email|unique:students',
-            'matric_no' => 'required|string|unique:students',
+            'user_id' => ['nullable', 'exists:users,id', Rule::unique('students', 'user_id')->ignore($student)],
+            'name' => [$req, 'string', 'max:255'],
+            'email' => [$req, 'email', Rule::unique('students', 'email')->ignore($student)],
+            'matric_no' => [$req, 'string', Rule::unique('students', 'matric_no')->ignore($student)],
         ];
     }
 }
